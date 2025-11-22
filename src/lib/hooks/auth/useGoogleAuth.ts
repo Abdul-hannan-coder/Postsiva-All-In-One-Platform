@@ -50,9 +50,10 @@ const useGoogleAuth = () => {
 
     return new Promise<void>((resolve, reject) => {
       try {
-        // Get current origin and construct redirect URI
-        const origin = typeof window !== 'undefined' ? window.location.origin : '';
-        const redirectUri = `${origin}/auth/google/callback`;
+        // Use specified base URL for origin and redirect URI
+        const baseUrl = 'https://postsiva-all-in-one-platform-one.vercel.app';
+        const origin = baseUrl;
+        const redirectUri = `/connect`;
         
         // Construct Google auth URL
         const authUrl = new URL('https://backend.postsiva.com/auth/google/login');
@@ -78,7 +79,12 @@ const useGoogleAuth = () => {
         // Listen for messages from popup
         const messageListener = (event: MessageEvent) => {
           // Verify origin for security
-          if (event.origin !== origin && !event.origin.includes('postsiva.com')) {
+          const allowedOrigins = [
+            origin,
+            'https://postsiva-all-in-one-platform-one.vercel.app',
+            'http://localhost:3000', // Allow localhost for development
+          ];
+          if (!allowedOrigins.some(allowed => event.origin === allowed || event.origin.includes('postsiva.com'))) {
             return;
           }
 
