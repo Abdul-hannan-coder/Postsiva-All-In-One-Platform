@@ -53,7 +53,7 @@ const useGoogleAuth = () => {
         // Use specified base URL for origin and redirect URI
         const baseUrl = 'https://postsiva-all-in-one-platform-one.vercel.app';
         const origin = baseUrl;
-        const redirectUri = `/connect`;
+        const redirectUri = `/auth/google/success`;
         
         // Construct Google auth URL
         const authUrl = new URL('https://backend.postsiva.com/auth/google/login');
