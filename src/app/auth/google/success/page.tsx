@@ -40,75 +40,116 @@ function GoogleAuthSuccessContent() {
           updated_at: new Date().toISOString(),
         }
 
-        // Check if there's already an active session with a different user
-        const existingToken = localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN)
-        const existingUser = localStorage.getItem(STORAGE_KEYS.USER_DATA)
+        // Helper function to process auth and store data
+        const processAuth = async (): Promise<void> => {
+          // Check if there's already an active session with a different user
+          const existingToken = localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN)
+          const existingUser = localStorage.getItem(STORAGE_KEYS.USER_DATA)
 
-        if (existingToken && existingUser) {
-          try {
-            const existingUserData = JSON.parse(existingUser)
-            if (existingUserData.email !== email) {
-              console.warn('⚠️ Google login with different account detected')
-              // Clear existing session
-              localStorage.removeItem(STORAGE_KEYS.AUTH_TOKEN)
-              localStorage.removeItem(STORAGE_KEYS.USER_DATA)
-              localStorage.removeItem(STORAGE_KEYS.SESSION_ID)
-              localStorage.removeItem(STORAGE_KEYS.ACTIVE_USER_ID)
-              localStorage.removeItem(STORAGE_KEYS.USER_ID)
-            }
-          } catch (error) {
-            console.error('❌ Error checking existing session:', error)
-          }
-        }
-
-        // Generate new session ID
-        const newSessionId = generateSessionId()
-
-        // Store authentication data
-        localStorage.setItem(STORAGE_KEYS.AUTH_TOKEN, token)
-        localStorage.setItem(STORAGE_KEYS.USER_DATA, JSON.stringify(userData))
-        localStorage.setItem(STORAGE_KEYS.USER_ID, userData.id)
-        
-        // Save session data
-        setSessionId(newSessionId)
-        setActiveUserId(userData.id)
-
-        console.log('✅ Google authentication successful')
-
-        // Quietly fetch and cache Gemini API key (non-blocking, ignore errors)
-        try {
-          const res = await fetch('https://backend.postsiva.com/gemini-keys/', {
-            method: 'GET',
-            headers: {
-              'accept': 'application/json',
-              'Content-Type': 'application/json',
-              'Authorization': `Bearer ${token}`
-            },
-          })
-          if (res.ok) {
-            const data = await res.json() as { api_key_preview?: string; is_active?: boolean } | null | undefined
-            if (data) {
-              if (data.api_key_preview) {
-                localStorage.setItem(STORAGE_KEYS.GEMINI_API_KEY_PREVIEW, String(data.api_key_preview))
+          if (existingToken && existingUser) {
+            try {
+              const existingUserData = JSON.parse(existingUser)
+              if (existingUserData.email !== email) {
+                console.warn('⚠️ Google login with different account detected')
+                // Clear existing session
+                localStorage.removeItem(STORAGE_KEYS.AUTH_TOKEN)
+                localStorage.removeItem(STORAGE_KEYS.USER_DATA)
+                localStorage.removeItem(STORAGE_KEYS.SESSION_ID)
+                localStorage.removeItem(STORAGE_KEYS.ACTIVE_USER_ID)
+                localStorage.removeItem(STORAGE_KEYS.USER_ID)
               }
-              localStorage.setItem(STORAGE_KEYS.HAS_GEMINI_KEY, String(!!(data.api_key_preview || data.is_active)))
-              console.log('🔑 Cached Gemini key presence from server')
-            } else {
-              localStorage.setItem(STORAGE_KEYS.HAS_GEMINI_KEY, 'false')
-              localStorage.removeItem(STORAGE_KEYS.GEMINI_API_KEY_PREVIEW)
+            } catch (error) {
+              console.error('❌ Error checking existing session:', error)
             }
           }
-        } catch (e) {
-          console.warn('⚠️ Gemini key fetch failed (ignored)')
+
+          // Generate new session ID
+          const newSessionId = generateSessionId()
+
+          // Store authentication data
+          localStorage.setItem(STORAGE_KEYS.AUTH_TOKEN, token)
+          localStorage.setItem(STORAGE_KEYS.USER_DATA, JSON.stringify(userData))
+          localStorage.setItem(STORAGE_KEYS.USER_ID, userData.id)
+          
+          // Save session data
+          setSessionId(newSessionId)
+          setActiveUserId(userData.id)
+
+          console.log('✅ Google authentication successful')
+
+          // Quietly fetch and cache Gemini API key (non-blocking, ignore errors)
+          try {
+            const res = await fetch('https://backend.postsiva.com/gemini-keys/', {
+              method: 'GET',
+              headers: {
+                'accept': 'application/json',
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${token}`
+              },
+            })
+            if (res.ok) {
+              const data = await res.json() as { api_key_preview?: string; is_active?: boolean } | null | undefined
+              if (data) {
+                if (data.api_key_preview) {
+                  localStorage.setItem(STORAGE_KEYS.GEMINI_API_KEY_PREVIEW, String(data.api_key_preview))
+                }
+                localStorage.setItem(STORAGE_KEYS.HAS_GEMINI_KEY, String(!!(data.api_key_preview || data.is_active)))
+                console.log('🔑 Cached Gemini key presence from server')
+              } else {
+                localStorage.setItem(STORAGE_KEYS.HAS_GEMINI_KEY, 'false')
+                localStorage.removeItem(STORAGE_KEYS.GEMINI_API_KEY_PREVIEW)
+              }
+            }
+          } catch (e) {
+            console.warn('⚠️ Gemini key fetch failed (ignored)')
+          }
         }
 
-        setStatus('success')
-        setMessage('Authentication successful! Redirecting...')
-
-        // Redirect to dashboard after a short delay
-        setTimeout(() => {
-          router.push('/connect')
-        }, 1000)
+        // Check if we're in a popup window
+        if (typeof window !== 'undefined' && window.opener && !window.opener.closed) {
+          // We're in a popup - send message to parent and close
+          try {
+            // Process auth in popup's localStorage (will be accessible to parent via postMessage)
+            await processAuth()
+            
+            // Send success message to parent window
+            window.opener.postMessage(
+              {
+                type: 'GOOGLE_AUTH_SUCCESS',
+                token: token,
+                user: userData,
+              },
+              window.location.origin
+            )
+            
+            setStatus('success')
+            setMessage('Authentication successful! Closing window...')
+            
+            // Close popup after a short delay
+            setTimeout(() => {
+              window.close()
+            }, 1000)
+          } catch (err) {
+            console.error('Error sending message to parent:', err)
+            // Fallback: process in popup and redirect
+            await processAuth()
+            setStatus('success')
+            setMessage('Authentication successful! Redirecting...')
+            setTimeout(() => {
+              router.push('/connect')
+            }, 1000)
+          }
+        } else {
+          // Not in popup - process normally (direct navigation)
+          await processAuth()
+          setStatus('success')
+          setMessage('Authentication successful! Redirecting...')
+          
+          // Redirect to dashboard after a short delay
+          setTimeout(() => {
+            router.push('/connect')
+          }, 1000)
+        }
 
       } catch (err) {
         const errorMessage = err instanceof Error ? err.message : 'Authentication failed'
@@ -116,10 +157,24 @@ function GoogleAuthSuccessContent() {
         setStatus('error')
         setMessage(errorMessage)
         
-        // Redirect to signin page after error
-        setTimeout(() => {
-          router.push('/signin?error=google_auth_failed')
-        }, 3000)
+        // If in popup, send error to parent
+        if (typeof window !== 'undefined' && window.opener && !window.opener.closed) {
+          window.opener.postMessage(
+            {
+              type: 'GOOGLE_AUTH_ERROR',
+              error: errorMessage,
+            },
+            window.location.origin
+          )
+          setTimeout(() => {
+            window.close()
+          }, 2000)
+        } else {
+          // Redirect to signin page after error
+          setTimeout(() => {
+            router.push('/signin?error=google_auth_failed')
+          }, 3000)
+        }
       }
     }
 
